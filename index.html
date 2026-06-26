@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Regner" />
+  <meta name="theme-color" content="#202124" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>Lommeregner</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: #202124;
+      font-family: 'Google Sans', Roboto, -apple-system, sans-serif;
+      -webkit-user-select: none;
+      user-select: none;
+      overflow: hidden;
+      touch-action: manipulation;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      height: 100dvh;
+      max-width: 430px;
+      margin: 0 auto;
+    }
+
+    /* ── Display ── */
+    #display {
+      padding: 24px 24px 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+      flex: 1;
+      justify-content: flex-end;
+    }
+
+    #expr {
+      color: #e8eaed;
+      font-size: 2rem;
+      font-weight: 400;
+      line-height: 1.2;
+      text-align: right;
+      word-break: break-all;
+      width: 100%;
+      min-height: 2.6rem;
+      transition: font-size 0.08s;
+    }
+
+    #result {
+      color: #9aa0a6;
+      font-size: 2.6rem;
+      font-weight: 300;
+      text-align: right;
+      width: 100%;
+      min-height: 3rem;
+      transition: font-size 0.08s, opacity 0.1s;
+      opacity: 0;
+    }
+
+    #result.visible { opacity: 1; }
+
+    /* ── Divider ── */
+    #divider {
+      height: 1px;
+      background: #5f6368;
+      margin-bottom: 4px;
+    }
+
+    /* ── Buttons ── */
+    #buttons {
+      padding: 8px 14px;
+      padding-bottom: calc(env(safe-area-inset-bottom, 10px) + 10px);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .row {
+      display: flex;
+      gap: 10px;
+    }
+
+    button {
+      flex: 1;
+      height: 74px;
+      border-radius: 37px;
+      border: none;
+      font-family: inherit;
+      font-size: 1.6rem;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+      transition: filter 0.08s;
+      outline: none;
+    }
+
+    button:active { filter: brightness(1.3); }
+
+    .num  { background: #3c4043; color: #e8eaed; }
+    .func { background: #3c4043; color: #e8eaed; }
+    .op   { background: #5f4e9e; color: #e8eaed; }
+    .eq   { background: #8ab4f8; color: #202124; }
+    .ac   { background: #3c4043; color: #8ab4f8; }
+    .back { background: #3c4043; color: #e8eaed; font-size: 1.5rem; }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div id="display">
+    <div id="expr">0</div>
+    <div id="result"></div>
+  </div>
+  <div id="divider"></div>
+  <div id="buttons">
+    <div class="row">
+      <button class="ac"   data-action="ac">AC</button>
+      <button class="func" data-action="sign">+/−</button>
+      <button class="func" data-action="pct">%</button>
+      <button class="op"   data-action="op" data-val="÷">÷</button>
+    </div>
+    <div class="row">
+      <button class="num" data-action="digit" data-val="7">7</button>
+      <button class="num" data-action="digit" data-val="8">8</button>
+      <button class="num" data-action="digit" data-val="9">9</button>
+      <button class="op"  data-action="op"    data-val="×">×</button>
+    </div>
+    <div class="row">
+      <button class="num" data-action="digit" data-val="4">4</button>
+      <button class="num" data-action="digit" data-val="5">5</button>
+      <button class="num" data-action="digit" data-val="6">6</button>
+      <button class="op"  data-action="op"    data-val="−">−</button>
+    </div>
+    <div class="row">
+      <button class="num" data-action="digit" data-val="1">1</button>
+      <button class="num" data-action="digit" data-val="2">2</button>
+      <button class="num" data-action="digit" data-val="3">3</button>
+      <button class="op"  data-action="op"    data-val="+">+</button>
+    </div>
+    <div class="row">
+      <button class="back" data-action="back">⌫</button>
+      <button class="num"  data-action="digit" data-val="0">0</button>
+      <button class="num"  data-action="digit" data-val=".">.</button>
+      <button class="eq"   data-action="eq">=</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ── State ────────────────────────────────────────────────────────
+  let expr = '';
+  let justEvaled = false;
+
+  const OPERATORS = ['+', '−', '×', '÷'];
+  const isOp = ch => OPERATORS.includes(ch);
+
+  // ── Safe eval ────────────────────────────────────────────────────
+  function safeEval(e) {
+    const clean = e.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+    if (!/^[0-9+\-*/.() ]+$/.test(clean)) return null;
+    try {
+      const r = Function('"use strict"; return (' + clean + ')')();
+      if (!isFinite(r)) return null;
+      return parseFloat(r.toPrecision(12)).toString();
+    } catch { return null; }
+  }
+
+  // ── Font sizing ──────────────────────────────────────────────────
+  function exprSize(len) {
+    if (len > 24) return '1.1rem';
+    if (len > 18) return '1.4rem';
+    if (len > 12) return '1.7rem';
+    return '2rem';
+  }
+  function resSize(len) {
+    if (len > 16) return '1.6rem';
+    if (len > 10) return '2rem';
+    return '2.6rem';
+  }
+
+  // ── DOM refs ─────────────────────────────────────────────────────
+  const elExpr   = document.getElementById('expr');
+  const elResult = document.getElementById('result');
+
+  function render() {
+    const display = expr || '0';
+    elExpr.textContent = display;
+    elExpr.style.fontSize = exprSize(display.length);
+
+    const live = expr.length > 0 ? safeEval(expr) : null;
+    const show = live !== null && live !== expr;
+    if (show) {
+      elResult.textContent = '= ' + live;
+      elResult.style.fontSize = resSize(live.length);
+      elResult.classList.add('visible');
+    } else {
+      elResult.textContent = '';
+      elResult.classList.remove('visible');
+    }
+  }
+
+  // ── Actions ──────────────────────────────────────────────────────
+  function doAC() {
+    expr = '';
+    justEvaled = false;
+    render();
+  }
+
+  function doBack() {
+    if (justEvaled) { expr = ''; justEvaled = false; }
+    else expr = expr.slice(0, -1);
+    render();
+  }
+
+  function doDigit(val) {
+    if (justEvaled) {
+      expr = val === '.' ? '0.' : val;
+      justEvaled = false;
+      render();
+      return;
+    }
+    if (val === '.') {
+      const parts = expr.split(/[+\-×÷−]/);
+      if (parts[parts.length - 1].includes('.')) { render(); return; }
+      expr += expr === '' ? '0.' : '.';
+    } else {
+      expr += val;
+    }
+    render();
+  }
+
+  function doOp(val) {
+    if (justEvaled) {
+      justEvaled = false;
+    }
+    if (expr === '' && val !== '−') { render(); return; }
+    if (expr.length > 0 && isOp(expr[expr.length - 1])) {
+      expr = expr.slice(0, -1);
+    }
+    expr += val;
+    render();
+  }
+
+  function doSign() {
+    if (expr.startsWith('−') || expr.startsWith('-')) expr = expr.slice(1);
+    else if (expr !== '') expr = '−' + expr;
+    render();
+  }
+
+  function doPct() {
+    const r = safeEval(expr);
+    if (r !== null) {
+      expr = String(parseFloat(r) / 100);
+      justEvaled = true;
+      render();
+    }
+  }
+
+  function doEq() {
+    const r = safeEval(expr);
+    if (r !== null) {
+      expr = r;
+      justEvaled = true;
+      render();
+    }
+  }
+
+  // ── Event delegation ─────────────────────────────────────────────
+  document.getElementById('buttons').addEventListener('pointerdown', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    e.preventDefault();
+    const action = btn.dataset.action;
+    const val    = btn.dataset.val;
+    switch (action) {
+      case 'ac':    doAC();    break;
+      case 'back':  doBack();  break;
+      case 'digit': doDigit(val); break;
+      case 'op':    doOp(val);    break;
+      case 'sign':  doSign();  break;
+      case 'pct':   doPct();   break;
+      case 'eq':    doEq();    break;
+    }
+  });
+
+  render();
+
+  // ── Service Worker ───────────────────────────────────────────────
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js');
+  }
+</script>
+</body>
+</html>
